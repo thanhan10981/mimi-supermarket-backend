@@ -10,11 +10,13 @@ class Bill extends Model
     'code',
     'customer_name',
     'customer_phone',
-    'service_name',
     'staff_name',
     'total',
     'paid',
     'status',
 ];
-
+ public function items()
+    {
+        return $this->hasMany(BillItem::class);
+    }
 }

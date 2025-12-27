@@ -11,7 +11,7 @@ class StoreBillRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return false;
+        return true;
     }
 
     /**
@@ -22,15 +22,15 @@ class StoreBillRequest extends FormRequest
     public function rules(): array
 {
     return [
-        'code' => ['required', 'string', 'max:50', 'unique:bills,code'],
-        'customer_name' => ['required', 'string', 'max:255'],
-        'customer_phone' => ['nullable', 'string', 'max:30'],
-        'service_name' => ['required', 'string', 'max:255'],
-        'staff_name' => ['nullable', 'string', 'max:255'],
-        'total' => ['required', 'integer', 'min:0'],
-        'paid' => ['nullable', 'integer', 'min:0'],
-        'status' => ['nullable', 'in:PAID,PARTIAL,UNPAID'],
+        'customer_name' => 'required|string',
+        'staff_name' => 'required|string',
+        'paid' => 'required|integer|min:0',
+
+        'items' => 'required|array|min:1',
+        'items.*.product_id' => 'required|integer',
+        'items.*.product_name' => 'required|string',
+        'items.*.price' => 'required|integer|min:0',
+        'items.*.quantity' => 'required|integer|min:1',
     ];
 }
-
 }

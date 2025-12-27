@@ -24,7 +24,6 @@ class UpdateBillRequest extends FormRequest
     return [
         'customer_name' => 'sometimes|string|max:255',
         'customer_phone' => 'sometimes|string|max:20',
-        'service_name' => 'sometimes|string|max:255',
         'staff_name' => 'sometimes|string|max:255',
         'total' => 'sometimes|integer|min:0',
         'paid' => 'sometimes|integer|min:0',

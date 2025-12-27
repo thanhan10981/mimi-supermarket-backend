@@ -1,24 +1,25 @@
 <?php
 
 namespace App\Http\Controllers\Api;
-use Illuminate\Http\Request;
-namespace App\Http\Controllers\Api;
+use Illuminate\Http\Client\Response;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreBillRequest;
 use App\Http\Requests\UpdateBillRequest;
 use App\Http\Resources\BillResource;
 use App\Models\Bill;
 use Illuminate\Http\Request;
-
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 class BillController 
 {
-    // GET /api/bills?search=&status=&service=&staff=&min_total=&max_total=&date_from=&date_to=&page=
+    // GET /api/bills
     public function index(Request $request)
     {
         $q = Bill::query();
 
         if ($s = $request->query('search')) {
-            $q->where(function($sub) use ($s) {
+            $q->where(function ($sub) use ($s) {
                 $sub->where('code', 'like', "%{$s}%")
                     ->orWhere('customer_name', 'like', "%{$s}%")
                     ->orWhere('customer_phone', 'like', "%{$s}%");
@@ -27,10 +28,6 @@ class BillController
 
         if ($status = $request->query('status')) {
             $q->where('status', $status);
-        }
-
-        if ($service = $request->query('service')) {
-            $q->where('service_name', $service);
         }
 
         if ($staff = $request->query('staff')) {
@@ -45,65 +42,115 @@ class BillController
             $q->where('total', '<=', (int)$max);
         }
 
-        // date_from/date_to dạng YYYY-MM-DD
         if ($from = $request->query('date_from')) {
             $q->whereDate('created_at', '>=', $from);
         }
+
         if ($to = $request->query('date_to')) {
             $q->whereDate('created_at', '<=', $to);
         }
 
         $q->orderByDesc('id');
 
-        $perPage = (int) ($request->query('per_page', 10));
-        $data = $q->paginate($perPage);
+        $perPage = (int)($request->query('per_page', 50));
 
-        return BillResource::collection($data);
-    }
+        return BillResource::collection(
+            $q->paginate($perPage)
+        );
+            }
 
+    // POST /api/bills
     public function store(StoreBillRequest $request)
     {
-        $payload = $request->validated();
+    $response = Http::acceptJson()->post(
+        'http://127.0.0.1:8000/api/products/check-and-reserve',
+        [
+            'items' => $request->items,
+        ]
+    );
+    /** @var Response $response */
+    if (!$response->successful()) {
+        throw ValidationException::withMessages(
+            $response->json('errors') ?? [
+                'stock' => 'Không đủ tồn kho'
+            ]
+        );
+    }
+    $bill = DB::transaction(function () use ($request) {
 
-        // auto status nếu không gửi
-        $total = (int)($payload['total'] ?? 0);
-        $paid  = (int)($payload['paid'] ?? 0);
+        $total = collect($request->items)
+            ->sum(fn ($i) => $i['price'] * $i['quantity']);
 
-        $payload['paid'] = $paid;
-        if (!isset($payload['status'])) {
-            $payload['status'] = $paid <= 0 ? 'UNPAID' : ($paid >= $total ? 'PAID' : 'PARTIAL');
+        $bill = Bill::create([
+            'code' => 'HD' . now()->timestamp,
+            'customer_name' => $request->customer_name,
+            'staff_name' => $request->staff_name,
+            'total' => $total,
+            'paid' => $total,
+            'status' => 'PAID',
+        ]);
+
+        foreach ($request->items as $i) {
+            $bill->items()->create([
+                'product_id' => $i['product_id'],
+                'product_name' => $i['product_name'],
+                'price' => $i['price'],
+                'quantity' => $i['quantity'],
+                'subtotal' => $i['price'] * $i['quantity'],
+            ]);
         }
 
-        $bill = Bill::create($payload);
+        return $bill;
+    });
 
-        return new BillResource($bill);
-    }
+  
 
+    return new BillResource($bill->load('items'));
+}
+
+
+
+    // GET /api/bills/{bill}
     public function show(Bill $bill)
     {
-        return new BillResource($bill);
+        return new BillResource(
+            $bill->load('items')
+        );
     }
 
+    // PUT /api/bills/{bill}
     public function update(UpdateBillRequest $request, Bill $bill)
     {
         $payload = $request->validated();
 
-        // nếu update total/paid mà không update status → tự tính lại
-        $total = array_key_exists('total', $payload) ? (int)$payload['total'] : (int)$bill->total;
-        $paid  = array_key_exists('paid', $payload) ? (int)$payload['paid'] : (int)$bill->paid;
+        $total = array_key_exists('total', $payload)
+            ? (int)$payload['total']
+            : (int)$bill->total;
+
+        $paid = array_key_exists('paid', $payload)
+            ? (int)$payload['paid']
+            : (int)$bill->paid;
 
         if (!array_key_exists('status', $payload)) {
-            $payload['status'] = $paid <= 0 ? 'UNPAID' : ($paid >= $total ? 'PAID' : 'PARTIAL');
+            $payload['status'] = $paid <= 0
+                ? 'UNPAID'
+                : ($paid >= $total ? 'PAID' : 'PARTIAL');
         }
 
         $bill->update($payload);
 
-        return new BillResource($bill->refresh());
+        return new BillResource(
+            $bill->refresh()
+        );
     }
 
+    // DELETE /api/bills/{bill}
     public function destroy(Bill $bill)
     {
         $bill->delete();
-        return response()->json(['message' => 'Deleted'], 200);
+
+        return response()->json([
+            'message' => 'Deleted'
+        ], 200);
     }
 }
