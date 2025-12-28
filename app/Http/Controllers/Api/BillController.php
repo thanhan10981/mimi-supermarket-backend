@@ -62,45 +62,47 @@ class BillController
     // POST /api/bills
     public function store(StoreBillRequest $request)
     {
-    $response = Http::acceptJson()->post(
-        'http://127.0.0.1:8000/api/products/check-and-reserve',
-        [
-            'items' => $request->items,
-        ]
-    );
-    /** @var Response $response */
-    if (!$response->successful()) {
-        throw ValidationException::withMessages(
-            $response->json('errors') ?? [
-                'stock' => 'Không đủ tồn kho'
+        $response = Http::acceptJson()->post(
+            'http://127.0.0.1:8000/api/products/check-and-reserve',
+            [
+                'items' => $request->items,
             ]
         );
-    }
-    $bill = DB::transaction(function () use ($request) {
-
-        $total = collect($request->items)
-            ->sum(fn ($i) => $i['price'] * $i['quantity']);
-
-        $bill = Bill::create([
-            'code' => 'HD' . now()->timestamp,
-            'customer_name' => $request->customer_name,
-            'staff_name' => $request->staff_name,
-            'total' => $total,
-            'paid' => $total,
-            'status' => 'PAID',
-        ]);
-
-        foreach ($request->items as $i) {
-            $bill->items()->create([
-                'product_id' => $i['product_id'],
-                'product_name' => $i['product_name'],
-                'price' => $i['price'],
-                'quantity' => $i['quantity'],
-                'subtotal' => $i['price'] * $i['quantity'],
-            ]);
+        /** @var Response $response */
+        if (!$response->successful()) {
+            throw ValidationException::withMessages(
+                $response->json('errors') ?? [
+                    'stock' => 'Không đủ tồn kho'
+                ]
+            );
         }
+        $bill = DB::transaction(function () use ($request) {
 
-        return $bill;
+            $total = collect($request->items)
+                ->sum(fn ($i) => $i['price'] * $i['quantity']);
+
+            $bill = Bill::create([
+                'code' => 'HD' . now()->timestamp,
+                'customer_name' => $request->customer_name,
+                'staff_name' => $request->staff_name,
+                'total' => $total,
+                'paid' => $total,
+                'status' => 'PAID',
+            ]);
+
+            foreach ($request->items as $i) {
+                $bill->items()->create([
+                    'product_id' => $i['product_id'],
+                    'product_name' => $i['product_name'],
+                    'price' => $i['price'],
+                    'quantity' => $i['quantity'],
+                    'subtotal' => $i['price'] * $i['quantity'],
+                ]);
+            }
+              Http::post('http://127.0.0.1:8003/api/reports/sync-from-bills', [
+                    'month' => now()->format('Y-m')
+                ]);
+            return $bill;
     });
 
   
